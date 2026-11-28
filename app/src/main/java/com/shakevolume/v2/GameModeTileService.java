@@ -2,6 +2,7 @@ package com.shakevolume.v2;
 
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
@@ -39,14 +40,38 @@ public class GameModeTileService extends TileService {
 
         updateTile();
 
-        Intent intent = new Intent(
-                this,
-                ShakeDetectionService.class);
+        boolean serviceEnabled = prefs.getBoolean(
+                "serviceEnabled", false);
 
-        intent.setAction(
-                ShakeDetectionService.ACTION_GAME_MODE_CHANGED);
+        if (!serviceEnabled) {
+            return;
+        }
 
-        sendBroadcast(intent);
+        if (!newState) {
+
+            // Mode Game dimatikan: jalankan kembali layanan.
+            Intent serviceIntent = new Intent(
+                    this, ShakeDetectionService.class);
+
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    startForegroundService(serviceIntent);
+                } else {
+                    startService(serviceIntent);
+                }
+            } catch (Exception ignored) {
+            }
+
+        } else {
+
+            // Mode Game diaktifkan: jeda sensor.
+            Intent broadcast = new Intent(
+                    ShakeDetectionService.ACTION_GAME_MODE_CHANGED);
+
+            broadcast.setPackage(getPackageName());
+
+            sendBroadcast(broadcast);
+        }
     }
 
     private void updateTile() {
