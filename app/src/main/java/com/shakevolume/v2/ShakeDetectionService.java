@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -22,7 +23,6 @@ import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
-import android.content.pm.ServiceInfo;
 
 public class ShakeDetectionService extends Service
         implements SensorEventListener {
@@ -30,8 +30,15 @@ public class ShakeDetectionService extends Service
     public static final String ACTION_GAME_MODE_CHANGED =
             "com.shakevolume.v2.GAME_MODE_CHANGED";
 
-    private static final String CHANNEL_ID = "shake_v2_channel";
+    private static final String CHANNEL_ID =
+            "shake_v2_channel";
+
     private static final int NOTIFICATION_ID = 202;
+
+    private static final long PULSE_COOLDOWN = 180;
+    private static final long GESTURE_TIMEOUT = 450;
+    private static final long POLL_INTERVAL = 40;
+    private static final long REARM_TIME = 100;
 
     private SensorManager sensorManager;
     private Sensor accelerometer;
@@ -46,8 +53,13 @@ public class ShakeDetectionService extends Service
 
     private boolean initialized = false;
     private boolean sensorActive = false;
-    private boolean continuousMode = false;
     private boolean receiverRegistered = false;
+
+    private boolean aboveThreshold = false;
+    private long belowThresholdSince = 0;
+
+    private boolean continuousMode = false;
+    private boolean volumePanelShown = false;
 
     private long firstPulseAt = 0;
     private long lastPulseAt = 0;
@@ -97,8 +109,10 @@ public class ShakeDetectionService extends Service
         sensorManager = (SensorManager)
                 getSystemService(Context.SENSOR_SERVICE);
 
-        accelerometer = sensorManager.getDefaultSensor(
-                Sensor.TYPE_ACCELEROMETER);
+        if (sensorManager != null) {
+            accelerometer = sensorManager.getDefaultSensor(
+                    Sensor.TYPE_ACCELEROMETER);
+        }
 
         if (Build.VERSION.SDK_INT >= 31) {
 
@@ -106,7 +120,9 @@ public class ShakeDetectionService extends Service
                     (VibratorManager) getSystemService(
                             Context.VIBRATOR_MANAGER_SERVICE);
 
-            vibrator = manager.getDefaultVibrator();
+            if (manager != null) {
+                vibrator = manager.getDefaultVibrator();
+            }
 
         } else {
 
@@ -152,7 +168,9 @@ public class ShakeDetectionService extends Service
 
         } else {
 
-            startForeground(NOTIFICATION_ID, notification);
+            startForeground(
+                    NOTIFICATION_ID,
+                    notification);
         }
 
         updateGameMode();
@@ -176,7 +194,9 @@ public class ShakeDetectionService extends Service
             NotificationManager manager =
                     getSystemService(NotificationManager.class);
 
-            manager.createNotificationChannel(channel);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
         }
     }
 
@@ -213,9 +233,11 @@ public class ShakeDetectionService extends Service
                 (NotificationManager)
                         getSystemService(Context.NOTIFICATION_SERVICE);
 
-        manager.notify(
-                NOTIFICATION_ID,
-                createNotification());
+        if (manager != null) {
+            manager.notify(
+                    NOTIFICATION_ID,
+                    createNotification());
+        }
     }
 
     private void updateGameMode() {
@@ -245,9 +267,15 @@ public class ShakeDetectionService extends Service
 
     private void startSensor() {
 
-        if (sensorActive || accelerometer == null) return;
+        if (sensorActive ||
+                sensorManager == null ||
+                accelerometer == null) {
+            return;
+        }
 
-        if (prefs.getBoolean("gameMode", false)) return;
+        if (prefs.getBoolean("gameMode", false)) {
+            return;
+        }
 
         boolean registered = sensorManager.registerListener(
                 this,
@@ -266,7 +294,6 @@ public class ShakeDetectionService extends Service
     private void stopSensor() {
 
         if (sensorManager != null) {
-
             sensorManager.unregisterListener(this);
         }
 
@@ -282,12 +309,10 @@ public class ShakeDetectionService extends Service
         if (!sensorActive ||
                 event.sensor.getType() !=
                         Sensor.TYPE_ACCELEROMETER) {
-
             return;
         }
 
         if (prefs.getBoolean("gameMode", false)) {
-
             stopSensor();
             return;
         }
@@ -322,15 +347,37 @@ public class ShakeDetectionService extends Service
         int sensitivity =
                 prefs.getInt("sensitivity", 50);
 
+        sensitivity = Math.max(
+                1, Math.min(100, sensitivity));
+
         float threshold =
                 15f - (sensitivity * 0.075f);
 
+        float releaseThreshold = threshold * 0.55f;
+
         long now = System.currentTimeMillis();
 
-        if (magnitude >= threshold &&
-                now - lastPulseAt >= 140) {
+        if (magnitude >= threshold) {
 
-            registerShakePulse(now);
+            belowThresholdSince = 0;
+
+            if (!aboveThreshold &&
+                    now - lastPulseAt >= PULSE_COOLDOWN) {
+
+                aboveThreshold = true;
+
+                registerShakePulse(now);
+            }
+
+        } else if (magnitude <= releaseThreshold) {
+
+            if (belowThresholdSince == 0) {
+                belowThresholdSince = now;
+            }
+
+            if (now - belowThresholdSince >= REARM_TIME) {
+                aboveThreshold = false;
+            }
         }
     }
 
@@ -342,10 +389,26 @@ public class ShakeDetectionService extends Service
             firstPulseAt = now;
             pulseCount = 0;
             continuousMode = false;
+            volumePanelShown = false;
         }
 
         pulseCount++;
         lastPulseAt = now;
+
+        if (pulseCount >= 4) {
+
+            continuousMode = true;
+
+            if (now - lastVolumeChange >=
+                    prefs.getInt("speed", 250)) {
+
+                lastVolumeChange = now;
+
+                if (lowerVolume()) {
+                    vibrateIfEnabled();
+                }
+            }
+        }
 
         if (gestureRunnable == null) {
 
@@ -357,14 +420,17 @@ public class ShakeDetectionService extends Service
                     long current =
                             System.currentTimeMillis();
 
-                    if (lastPulseAt == 0) return;
+                    if (lastPulseAt == 0) {
+                        return;
+                    }
 
-                    long silence = current - lastPulseAt;
+                    long silence =
+                            current - lastPulseAt;
 
-                    if (silence > 500) {
+                    if (silence > GESTURE_TIMEOUT) {
 
                         if (!continuousMode &&
-                                pulseCount >= 3 &&
+                                pulseCount == 3 &&
                                 lastPulseAt - firstPulseAt <= 650) {
 
                             if (raiseVolume()) {
@@ -376,16 +442,13 @@ public class ShakeDetectionService extends Service
                         return;
                     }
 
-                    if (current - firstPulseAt >= 850 &&
-                            pulseCount >= 4) {
-
-                        continuousMode = true;
-                    }
-
                     if (continuousMode) {
 
                         int speed =
                                 prefs.getInt("speed", 250);
+
+                        speed = Math.max(
+                                100, Math.min(500, speed));
 
                         if (current - lastVolumeChange >= speed) {
 
@@ -397,7 +460,8 @@ public class ShakeDetectionService extends Service
                         }
                     }
 
-                    handler.postDelayed(this, 50);
+                    handler.postDelayed(
+                            this, POLL_INTERVAL);
                 }
             };
 
@@ -408,7 +472,6 @@ public class ShakeDetectionService extends Service
     private void resetGesture() {
 
         if (gestureRunnable != null) {
-
             handler.removeCallbacks(gestureRunnable);
         }
 
@@ -416,10 +479,15 @@ public class ShakeDetectionService extends Service
 
         firstPulseAt = 0;
         lastPulseAt = 0;
+        lastVolumeChange = 0;
+
         pulseCount = 0;
 
         continuousMode = false;
-        lastVolumeChange = 0;
+        volumePanelShown = false;
+
+        aboveThreshold = false;
+        belowThresholdSince = 0;
     }
 
     private int getMinimumStep() {
@@ -429,6 +497,8 @@ public class ShakeDetectionService extends Service
 
         int percent =
                 prefs.getInt("minVolume", 20);
+
+        percent = Math.max(0, Math.min(99, percent));
 
         return Math.round(max * percent / 100f);
     }
@@ -441,10 +511,26 @@ public class ShakeDetectionService extends Service
         int percent =
                 prefs.getInt("maxVolume", 85);
 
+        percent = Math.max(1, Math.min(100, percent));
+
         return Math.round(max * percent / 100f);
     }
 
+    private int getVolumeFlags() {
+
+        if (!volumePanelShown) {
+
+            volumePanelShown = true;
+
+            return AudioManager.FLAG_SHOW_UI;
+        }
+
+        return 0;
+    }
+
     private boolean lowerVolume() {
+
+        if (audioManager == null) return false;
 
         int current = audioManager.getStreamVolume(
                 AudioManager.STREAM_MUSIC);
@@ -456,12 +542,14 @@ public class ShakeDetectionService extends Service
         audioManager.setStreamVolume(
                 AudioManager.STREAM_MUSIC,
                 Math.max(minimum, current - 1),
-                AudioManager.FLAG_SHOW_UI);
+                getVolumeFlags());
 
         return true;
     }
 
     private boolean raiseVolume() {
+
+        if (audioManager == null) return false;
 
         int current = audioManager.getStreamVolume(
                 AudioManager.STREAM_MUSIC);
@@ -473,17 +561,21 @@ public class ShakeDetectionService extends Service
         audioManager.setStreamVolume(
                 AudioManager.STREAM_MUSIC,
                 Math.min(maximum, current + 1),
-                AudioManager.FLAG_SHOW_UI);
+                getVolumeFlags());
 
         return true;
     }
 
     private void vibrateIfEnabled() {
 
-        if (!prefs.getBoolean("vibration", true)) return;
+        if (!prefs.getBoolean("vibration", true)) {
+            return;
+        }
 
         if (vibrator == null ||
-                !vibrator.hasVibrator()) return;
+                !vibrator.hasVibrator()) {
+            return;
+        }
 
         int strength =
                 prefs.getInt("vibrationStrength", 60);
@@ -491,10 +583,16 @@ public class ShakeDetectionService extends Service
         int duration =
                 prefs.getInt("vibrationDuration", 45);
 
+        strength = Math.max(
+                1, Math.min(100, strength));
+
+        duration = Math.max(
+                10, Math.min(200, duration));
+
         if (Build.VERSION.SDK_INT >= 26) {
 
-            int amplitude = Math.max(
-                    1, Math.min(255, strength * 255 / 100));
+            int amplitude =
+                    Math.max(1, strength * 255 / 100);
 
             vibrator.vibrate(
                     VibrationEffect.createOneShot(
@@ -531,5 +629,4 @@ public class ShakeDetectionService extends Service
     public IBinder onBind(Intent intent) {
         return null;
     }
-                }
-                             
+    }
