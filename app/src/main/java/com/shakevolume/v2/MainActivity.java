@@ -25,7 +25,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        prefs = getSharedPreferences("ShakeVolumeV2", MODE_PRIVATE);
+        prefs = getSharedPreferences(
+                "ShakeVolumeV2", MODE_PRIVATE);
 
         ScrollView scroll = new ScrollView(this);
 
@@ -94,20 +95,30 @@ public class MainActivity extends Activity {
         Button calibrate = new Button(this);
         calibrate.setText("KALIBRASI SENSOR");
         calibrate.setOnClickListener(v ->
-                showMessage("Kalibrasi sensor akan dibuat pada tahap berikutnya."));
+                showMessage(
+                        "Kalibrasi sensor akan dibuat pada tahap berikutnya."));
         root.addView(calibrate);
 
         addSpace();
 
         Button start = new Button(this);
         start.setText("AKTIFKAN SHAKE VOLUME");
-        start.setOnClickListener(v -> requestPermissionAndStart());
+        start.setOnClickListener(v ->
+                requestPermissionAndStart());
         root.addView(start);
 
         Button stop = new Button(this);
         stop.setText("MATIKAN SHAKE VOLUME");
-        stop.setOnClickListener(v ->
-                stopService(new Intent(this, ShakeDetectionService.class)));
+        stop.setOnClickListener(v -> {
+            prefs.edit()
+                    .putBoolean("serviceEnabled", false)
+                    .apply();
+
+            stopService(new Intent(
+                    this, ShakeDetectionService.class));
+
+            showMessage("Shake Volume dimatikan.");
+        });
         root.addView(stop);
 
         TextView info = new TextView(this);
@@ -172,13 +183,17 @@ public class MainActivity extends Activity {
                 int actual = progress + min;
 
                 if (key.equals("minVolume")) {
-                    int maximum = prefs.getInt("maxVolume", 85);
+                    int maximum =
+                            prefs.getInt("maxVolume", 85);
+
                     actual = Math.min(actual, maximum - 1);
                     bar.setProgress(actual - min);
                 }
 
                 if (key.equals("maxVolume")) {
-                    int minimum = prefs.getInt("minVolume", 20);
+                    int minimum =
+                            prefs.getInt("minVolume", 20);
+
                     actual = Math.max(actual, minimum + 1);
                     bar.setProgress(actual - min);
                 }
@@ -204,7 +219,8 @@ public class MainActivity extends Activity {
         Switch toggle = new Switch(this);
         toggle.setText(label);
         toggle.setTextSize(16);
-        toggle.setChecked(prefs.getBoolean(key, defaultValue));
+        toggle.setChecked(
+                prefs.getBoolean(key, defaultValue));
 
         toggle.setOnCheckedChangeListener((button, checked) ->
                 prefs.edit().putBoolean(key, checked).apply());
@@ -220,6 +236,7 @@ public class MainActivity extends Activity {
             android.os.VibratorManager manager =
                     (android.os.VibratorManager)
                     getSystemService(VIBRATOR_MANAGER_SERVICE);
+
             vibrator = manager.getDefaultVibrator();
         } else {
             vibrator = (android.os.Vibrator)
@@ -228,8 +245,11 @@ public class MainActivity extends Activity {
 
         if (vibrator == null || !vibrator.hasVibrator()) return;
 
-        int strength = prefs.getInt("vibrationStrength", 60);
-        int duration = prefs.getInt("vibrationDuration", 45);
+        int strength =
+                prefs.getInt("vibrationStrength", 60);
+
+        int duration =
+                prefs.getInt("vibrationDuration", 45);
 
         if (Build.VERSION.SDK_INT >= 26) {
             int amplitude = Math.max(1, strength * 255 / 100);
@@ -244,11 +264,14 @@ public class MainActivity extends Activity {
 
     private void requestPermissionAndStart() {
         if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
+                checkSelfPermission(
+                        Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
 
             requestPermissions(
-                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    new String[]{
+                            Manifest.permission.POST_NOTIFICATIONS
+                    },
                     100);
             return;
         }
@@ -257,12 +280,29 @@ public class MainActivity extends Activity {
     }
 
     private void startShakeService() {
-        Intent intent = new Intent(this, ShakeDetectionService.class);
 
-        if (Build.VERSION.SDK_INT >= 26) {
-            startForegroundService(intent);
-        } else {
-            startService(intent);
+        prefs.edit()
+                .putBoolean("serviceEnabled", true)
+                .apply();
+
+        Intent intent = new Intent(
+                this, ShakeDetectionService.class);
+
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(intent);
+            } else {
+                startService(intent);
+            }
+
+            showMessage("Shake Volume diaktifkan.");
+
+        } catch (Exception e) {
+            prefs.edit()
+                    .putBoolean("serviceEnabled", false)
+                    .apply();
+
+            showMessage("Gagal mengaktifkan layanan.");
         }
     }
 
@@ -278,20 +318,27 @@ public class MainActivity extends Activity {
         if (requestCode == 100 &&
                 grantResults.length > 0 &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
             startShakeService();
         }
     }
 
     private void showMessage(String message) {
         android.widget.Toast.makeText(
-                this, message, android.widget.Toast.LENGTH_SHORT
+                this,
+                message,
+                android.widget.Toast.LENGTH_SHORT
         ).show();
     }
 
     private void addSpace() {
         View space = new View(this);
-        space.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 20));
+
+        space.setLayoutParams(
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        20));
+
         root.addView(space);
     }
     }
