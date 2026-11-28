@@ -30,9 +30,7 @@ public class ShakeDetectionService extends Service
     public static final String ACTION_GAME_MODE_CHANGED =
             "com.shakevolume.v2.GAME_MODE_CHANGED";
 
-    private static final String CHANNEL_ID =
-            "shake_v2_channel";
-
+    private static final String CHANNEL_ID = "shake_v2_channel";
     private static final int NOTIFICATION_ID = 202;
 
     private static final long PULSE_COOLDOWN = 180;
@@ -47,20 +45,16 @@ public class ShakeDetectionService extends Service
     private Vibrator vibrator;
     private Handler handler;
 
-    private float gravityX;
-    private float gravityY;
-    private float gravityZ;
+    private float gravityX, gravityY, gravityZ;
 
     private boolean initialized = false;
     private boolean sensorActive = false;
     private boolean receiverRegistered = false;
-
     private boolean aboveThreshold = false;
-    private long belowThresholdSince = 0;
-
     private boolean continuousMode = false;
     private boolean volumePanelShown = false;
 
+    private long belowThresholdSince = 0;
     private long firstPulseAt = 0;
     private long lastPulseAt = 0;
     private long lastVolumeChange = 0;
@@ -71,24 +65,17 @@ public class ShakeDetectionService extends Service
 
     private final BroadcastReceiver systemReceiver =
             new BroadcastReceiver() {
-
         @Override
         public void onReceive(Context context, Intent intent) {
-
             if (intent == null) return;
 
             String action = intent.getAction();
 
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-
                 stopSensor();
-
             } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
-
                 startSensor();
-
             } else if (ACTION_GAME_MODE_CHANGED.equals(action)) {
-
                 updateGameMode();
             }
         }
@@ -115,7 +102,6 @@ public class ShakeDetectionService extends Service
         }
 
         if (Build.VERSION.SDK_INT >= 31) {
-
             VibratorManager manager =
                     (VibratorManager) getSystemService(
                             Context.VIBRATOR_MANAGER_SERVICE);
@@ -123,9 +109,7 @@ public class ShakeDetectionService extends Service
             if (manager != null) {
                 vibrator = manager.getDefaultVibrator();
             }
-
         } else {
-
             vibrator = (Vibrator)
                     getSystemService(Context.VIBRATOR_SERVICE);
         }
@@ -133,20 +117,16 @@ public class ShakeDetectionService extends Service
         createNotificationChannel();
 
         IntentFilter filter = new IntentFilter();
-
         filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(ACTION_GAME_MODE_CHANGED);
 
         if (Build.VERSION.SDK_INT >= 33) {
-
             registerReceiver(
                     systemReceiver,
                     filter,
                     Context.RECEIVER_NOT_EXPORTED);
-
         } else {
-
             registerReceiver(systemReceiver, filter);
         }
 
@@ -160,17 +140,12 @@ public class ShakeDetectionService extends Service
         Notification notification = createNotification();
 
         if (Build.VERSION.SDK_INT >= 34) {
-
             startForeground(
                     NOTIFICATION_ID,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-
         } else {
-
-            startForeground(
-                    NOTIFICATION_ID,
-                    notification);
+            startForeground(NOTIFICATION_ID, notification);
         }
 
         updateGameMode();
@@ -179,9 +154,7 @@ public class ShakeDetectionService extends Service
     }
 
     private void createNotificationChannel() {
-
         if (Build.VERSION.SDK_INT >= 26) {
-
             NotificationChannel channel =
                     new NotificationChannel(
                             CHANNEL_ID,
@@ -201,15 +174,11 @@ public class ShakeDetectionService extends Service
     }
 
     private Notification createNotification() {
-
         Notification.Builder builder;
 
         if (Build.VERSION.SDK_INT >= 26) {
-
             builder = new Notification.Builder(this, CHANNEL_ID);
-
         } else {
-
             builder = new Notification.Builder(this);
         }
 
@@ -228,36 +197,29 @@ public class ShakeDetectionService extends Service
     }
 
     private void updateNotification() {
-
         NotificationManager manager =
                 (NotificationManager)
                         getSystemService(Context.NOTIFICATION_SERVICE);
 
         if (manager != null) {
             manager.notify(
-                    NOTIFICATION_ID,
-                    createNotification());
+                    NOTIFICATION_ID, createNotification());
         }
     }
 
     private void updateGameMode() {
-
         boolean gameMode =
                 prefs.getBoolean("gameMode", false);
 
         if (gameMode) {
-
             stopSensor();
-
         } else {
-
             PowerManager powerManager =
                     (PowerManager) getSystemService(
                             Context.POWER_SERVICE);
 
             if (powerManager != null &&
                     powerManager.isInteractive()) {
-
                 startSensor();
             }
         }
@@ -266,7 +228,6 @@ public class ShakeDetectionService extends Service
     }
 
     private void startSensor() {
-
         if (sensorActive ||
                 sensorManager == null ||
                 accelerometer == null) {
@@ -283,29 +244,24 @@ public class ShakeDetectionService extends Service
                 SensorManager.SENSOR_DELAY_GAME);
 
         if (registered) {
-
             sensorActive = true;
             initialized = false;
-
             resetGesture();
         }
     }
 
     private void stopSensor() {
-
         if (sensorManager != null) {
             sensorManager.unregisterListener(this);
         }
 
         sensorActive = false;
         initialized = false;
-
         resetGesture();
     }
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-
         if (!sensorActive ||
                 event.sensor.getType() !=
                         Sensor.TYPE_ACCELEROMETER) {
@@ -322,11 +278,9 @@ public class ShakeDetectionService extends Service
         float z = event.values[2];
 
         if (!initialized) {
-
             gravityX = x;
             gravityY = y;
             gravityZ = z;
-
             initialized = true;
             return;
         }
@@ -344,33 +298,23 @@ public class ShakeDetectionService extends Service
         float magnitude = (float) Math.sqrt(
                 lx * lx + ly * ly + lz * lz);
 
-        int sensitivity =
-                prefs.getInt("sensitivity", 50);
+        int sensitivity = prefs.getInt("sensitivity", 50);
+        sensitivity = Math.max(1, Math.min(100, sensitivity));
 
-        sensitivity = Math.max(
-                1, Math.min(100, sensitivity));
-
-        float threshold =
-                15f - (sensitivity * 0.075f);
-
+        float threshold = 15f - (sensitivity * 0.075f);
         float releaseThreshold = threshold * 0.55f;
 
         long now = System.currentTimeMillis();
 
         if (magnitude >= threshold) {
-
             belowThresholdSince = 0;
 
             if (!aboveThreshold &&
                     now - lastPulseAt >= PULSE_COOLDOWN) {
-
                 aboveThreshold = true;
-
                 registerShakePulse(now);
             }
-
         } else if (magnitude <= releaseThreshold) {
-
             if (belowThresholdSince == 0) {
                 belowThresholdSince = now;
             }
@@ -382,10 +326,8 @@ public class ShakeDetectionService extends Service
     }
 
     private void registerShakePulse(long now) {
-
         if (lastPulseAt == 0 ||
                 now - lastPulseAt > 700) {
-
             firstPulseAt = now;
             pulseCount = 0;
             continuousMode = false;
@@ -396,12 +338,12 @@ public class ShakeDetectionService extends Service
         lastPulseAt = now;
 
         if (pulseCount >= 4) {
-
             continuousMode = true;
 
-            if (now - lastVolumeChange >=
-                    prefs.getInt("speed", 250)) {
+            int speed = prefs.getInt("speed", 250);
+            speed = Math.max(100, Math.min(500, speed));
 
+            if (now - lastVolumeChange >= speed) {
                 lastVolumeChange = now;
 
                 if (lowerVolume()) {
@@ -411,28 +353,19 @@ public class ShakeDetectionService extends Service
         }
 
         if (gestureRunnable == null) {
-
             gestureRunnable = new Runnable() {
-
                 @Override
                 public void run() {
+                    long current = System.currentTimeMillis();
 
-                    long current =
-                            System.currentTimeMillis();
+                    if (lastPulseAt == 0) return;
 
-                    if (lastPulseAt == 0) {
-                        return;
-                    }
-
-                    long silence =
-                            current - lastPulseAt;
+                    long silence = current - lastPulseAt;
 
                     if (silence > GESTURE_TIMEOUT) {
-
                         if (!continuousMode &&
                                 pulseCount == 3 &&
                                 lastPulseAt - firstPulseAt <= 650) {
-
                             if (raiseVolume()) {
                                 vibrateIfEnabled();
                             }
@@ -443,15 +376,10 @@ public class ShakeDetectionService extends Service
                     }
 
                     if (continuousMode) {
-
-                        int speed =
-                                prefs.getInt("speed", 250);
-
-                        speed = Math.max(
-                                100, Math.min(500, speed));
+                        int speed = prefs.getInt("speed", 250);
+                        speed = Math.max(100, Math.min(500, speed));
 
                         if (current - lastVolumeChange >= speed) {
-
                             lastVolumeChange = current;
 
                             if (lowerVolume()) {
@@ -460,8 +388,7 @@ public class ShakeDetectionService extends Service
                         }
                     }
 
-                    handler.postDelayed(
-                            this, POLL_INTERVAL);
+                    handler.postDelayed(this, POLL_INTERVAL);
                 }
             };
 
@@ -470,7 +397,6 @@ public class ShakeDetectionService extends Service
     }
 
     private void resetGesture() {
-
         if (gestureRunnable != null) {
             handler.removeCallbacks(gestureRunnable);
         }
@@ -480,7 +406,6 @@ public class ShakeDetectionService extends Service
         firstPulseAt = 0;
         lastPulseAt = 0;
         lastVolumeChange = 0;
-
         pulseCount = 0;
 
         continuousMode = false;
@@ -491,37 +416,28 @@ public class ShakeDetectionService extends Service
     }
 
     private int getMinimumStep() {
-
         int max = audioManager.getStreamMaxVolume(
                 AudioManager.STREAM_MUSIC);
 
-        int percent =
-                prefs.getInt("minVolume", 20);
-
+        int percent = prefs.getInt("minVolume", 20);
         percent = Math.max(0, Math.min(99, percent));
 
         return Math.round(max * percent / 100f);
     }
 
     private int getMaximumStep() {
-
         int max = audioManager.getStreamMaxVolume(
                 AudioManager.STREAM_MUSIC);
 
-        int percent =
-                prefs.getInt("maxVolume", 85);
-
+        int percent = prefs.getInt("maxVolume", 85);
         percent = Math.max(1, Math.min(100, percent));
 
         return Math.round(max * percent / 100f);
     }
 
     private int getVolumeFlags() {
-
         if (!volumePanelShown) {
-
             volumePanelShown = true;
-
             return AudioManager.FLAG_SHOW_UI;
         }
 
@@ -529,7 +445,6 @@ public class ShakeDetectionService extends Service
     }
 
     private boolean lowerVolume() {
-
         if (audioManager == null) return false;
 
         int current = audioManager.getStreamVolume(
@@ -548,7 +463,6 @@ public class ShakeDetectionService extends Service
     }
 
     private boolean raiseVolume() {
-
         if (audioManager == null) return false;
 
         int current = audioManager.getStreamVolume(
@@ -567,13 +481,9 @@ public class ShakeDetectionService extends Service
     }
 
     private void vibrateIfEnabled() {
+        if (!prefs.getBoolean("vibration", true)) return;
 
-        if (!prefs.getBoolean("vibration", true)) {
-            return;
-        }
-
-        if (vibrator == null ||
-                !vibrator.hasVibrator()) {
+        if (vibrator == null || !vibrator.hasVibrator()) {
             return;
         }
 
@@ -583,39 +493,30 @@ public class ShakeDetectionService extends Service
         int duration =
                 prefs.getInt("vibrationDuration", 45);
 
-        strength = Math.max(
-                1, Math.min(100, strength));
-
-        duration = Math.max(
-                10, Math.min(200, duration));
+        strength = Math.max(1, Math.min(100, strength));
+        duration = Math.max(10, Math.min(200, duration));
 
         if (Build.VERSION.SDK_INT >= 26) {
-
             int amplitude =
                     Math.max(1, strength * 255 / 100);
 
             vibrator.vibrate(
                     VibrationEffect.createOneShot(
                             duration, amplitude));
-
         } else {
-
             vibrator.vibrate(duration);
         }
     }
 
     @Override
-    public void onAccuracyChanged(
-            Sensor sensor, int accuracy) {
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
     }
 
     @Override
     public void onDestroy() {
-
         stopSensor();
 
         if (receiverRegistered) {
-
             try {
                 unregisterReceiver(systemReceiver);
             } catch (Exception ignored) {
