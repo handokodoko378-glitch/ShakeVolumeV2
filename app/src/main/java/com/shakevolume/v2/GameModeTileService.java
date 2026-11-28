@@ -1,5 +1,6 @@
 package com.shakevolume.v2;
 
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
@@ -8,19 +9,24 @@ public class GameModeTileService extends TileService {
 
     private SharedPreferences prefs;
 
+    private void loadPreferences() {
+        prefs = getSharedPreferences(
+                "ShakeVolumeV2", MODE_PRIVATE);
+    }
+
     @Override
     public void onStartListening() {
         super.onStartListening();
 
-        prefs = getSharedPreferences(
-                "ShakeVolumeV2", MODE_PRIVATE);
-
+        loadPreferences();
         updateTile();
     }
 
     @Override
     public void onClick() {
         super.onClick();
+
+        loadPreferences();
 
         boolean current = prefs.getBoolean(
                 "gameMode", false);
@@ -32,9 +38,22 @@ public class GameModeTileService extends TileService {
                 .apply();
 
         updateTile();
+
+        Intent intent = new Intent(
+                this,
+                ShakeDetectionService.class);
+
+        intent.setAction(
+                ShakeDetectionService.ACTION_GAME_MODE_CHANGED);
+
+        sendBroadcast(intent);
     }
 
     private void updateTile() {
+
+        if (prefs == null) {
+            loadPreferences();
+        }
 
         Tile tile = getQsTile();
 
@@ -56,4 +75,3 @@ public class GameModeTileService extends TileService {
         tile.updateTile();
     }
 }
-
