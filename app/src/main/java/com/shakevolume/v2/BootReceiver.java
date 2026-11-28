@@ -25,10 +25,12 @@ public class BootReceiver extends BroadcastReceiver {
         boolean serviceEnabled =
                 prefs.getBoolean("serviceEnabled", false);
 
-        boolean gameMode =
-                prefs.getBoolean("gameMode", false);
+        if (!serviceEnabled) {
+            return;
+        }
 
-        if (!serviceEnabled || gameMode) {
+        // Mode Game aktif: layanan tidak dijalankan.
+        if (prefs.getBoolean("gameMode", false)) {
             return;
         }
 
@@ -36,10 +38,16 @@ public class BootReceiver extends BroadcastReceiver {
                 context,
                 ShakeDetectionService.class);
 
-        if (Build.VERSION.SDK_INT >= 26) {
-            context.startForegroundService(serviceIntent);
-        } else {
-            context.startService(serviceIntent);
+        try {
+
+            if (Build.VERSION.SDK_INT >= 26) {
+                context.startForegroundService(serviceIntent);
+            } else {
+                context.startService(serviceIntent);
+            }
+
+        } catch (Exception ignored) {
+            // Sistem dapat membatasi autostart.
         }
     }
 }
