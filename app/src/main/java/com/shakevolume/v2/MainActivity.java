@@ -85,18 +85,24 @@ public class MainActivity extends Activity {
 
         Button testVibration = new Button(this);
         testVibration.setText("TES GETARAN");
+
         testVibration.setOnClickListener(v -> {
             if (prefs.getBoolean("vibration", true)) {
                 testVibration();
+            } else {
+                showMessage("Getaran sedang dinonaktifkan.");
             }
         });
+
         root.addView(testVibration);
 
         Button calibrate = new Button(this);
         calibrate.setText("KALIBRASI SENSOR");
+
         calibrate.setOnClickListener(v ->
                 showMessage(
-                        "Kalibrasi sensor akan dibuat pada tahap berikutnya."));
+                        "Kalibrasi sensor belum tersedia."));
+
         root.addView(calibrate);
 
         addSpace();
@@ -105,11 +111,14 @@ public class MainActivity extends Activity {
         start.setText("AKTIFKAN SHAKE VOLUME");
         start.setOnClickListener(v ->
                 requestPermissionAndStart());
+
         root.addView(start);
 
         Button stop = new Button(this);
         stop.setText("MATIKAN SHAKE VOLUME");
+
         stop.setOnClickListener(v -> {
+
             prefs.edit()
                     .putBoolean("serviceEnabled", false)
                     .apply();
@@ -119,16 +128,20 @@ public class MainActivity extends Activity {
 
             showMessage("Shake Volume dimatikan.");
         });
+
         root.addView(stop);
 
         TextView info = new TextView(this);
+
         info.setText(
                 "\nCara penggunaan:\n" +
                 "• Goyang terus untuk menurunkan volume.\n" +
                 "• Goyang 3 kali untuk menaikkan volume.\n" +
                 "• Berhenti menggoyang untuk menghentikan perubahan.\n" +
-                "• Layar mati akan menghentikan deteksi sensor.\n"
+                "• Layar mati akan menghentikan deteksi sensor.\n" +
+                "• Mode Game menghentikan deteksi sementara.\n"
         );
+
         info.setTextSize(14);
         root.addView(info);
 
@@ -136,12 +149,14 @@ public class MainActivity extends Activity {
     }
 
     private void addHeading(String text) {
+
         addSpace();
 
         TextView heading = new TextView(this);
         heading.setText(text);
         heading.setTextSize(18);
         heading.setTypeface(null, 1);
+
         root.addView(heading);
 
         addSpace();
@@ -159,6 +174,7 @@ public class MainActivity extends Activity {
         heading.setText(label);
         heading.setTextSize(15);
         heading.setTypeface(null, 1);
+
         root.addView(heading);
 
         TextView value = new TextView(this);
@@ -178,35 +194,50 @@ public class MainActivity extends Activity {
 
             @Override
             public void onProgressChanged(
-                    SeekBar bar, int progress, boolean fromUser) {
+                    SeekBar bar,
+                    int progress,
+                    boolean fromUser) {
 
                 int actual = progress + min;
 
                 if (key.equals("minVolume")) {
+
                     int maximum =
                             prefs.getInt("maxVolume", 85);
 
                     actual = Math.min(actual, maximum - 1);
-                    bar.setProgress(actual - min);
+
+                    if (bar.getProgress() != actual - min) {
+                        bar.setProgress(actual - min);
+                    }
                 }
 
                 if (key.equals("maxVolume")) {
+
                     int minimum =
                             prefs.getInt("minVolume", 20);
 
                     actual = Math.max(actual, minimum + 1);
-                    bar.setProgress(actual - min);
+
+                    if (bar.getProgress() != actual - min) {
+                        bar.setProgress(actual - min);
+                    }
                 }
 
                 value.setText(actual + unit);
-                prefs.edit().putInt(key, actual).apply();
+
+                prefs.edit()
+                        .putInt(key, actual)
+                        .apply();
             }
 
             @Override
-            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
 
             @Override
-            public void onStopTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {
+            }
         });
 
         root.addView(seek);
@@ -214,36 +245,62 @@ public class MainActivity extends Activity {
     }
 
     private void addSwitch(
-            String label, String key, boolean defaultValue) {
+            String label,
+            String key,
+            boolean defaultValue) {
 
         Switch toggle = new Switch(this);
+
         toggle.setText(label);
         toggle.setTextSize(16);
+
         toggle.setChecked(
                 prefs.getBoolean(key, defaultValue));
 
-        toggle.setOnCheckedChangeListener((button, checked) ->
-                prefs.edit().putBoolean(key, checked).apply());
+        toggle.setOnCheckedChangeListener(
+                (button, checked) -> {
+
+            prefs.edit()
+                    .putBoolean(key, checked)
+                    .apply();
+
+            if (key.equals("gameMode")) {
+
+                Intent intent = new Intent(
+                        this,
+                        ShakeDetectionService.class);
+
+                intent.setAction(
+                        ShakeDetectionService.ACTION_GAME_MODE_CHANGED);
+
+                sendBroadcast(intent);
+            }
+        });
 
         root.addView(toggle);
         addSpace();
     }
 
     private void testVibration() {
+
         android.os.Vibrator vibrator;
 
         if (Build.VERSION.SDK_INT >= 31) {
+
             android.os.VibratorManager manager =
                     (android.os.VibratorManager)
                     getSystemService(VIBRATOR_MANAGER_SERVICE);
 
             vibrator = manager.getDefaultVibrator();
+
         } else {
+
             vibrator = (android.os.Vibrator)
                     getSystemService(VIBRATOR_SERVICE);
         }
 
-        if (vibrator == null || !vibrator.hasVibrator()) return;
+        if (vibrator == null ||
+                !vibrator.hasVibrator()) return;
 
         int strength =
                 prefs.getInt("vibrationStrength", 60);
@@ -252,17 +309,22 @@ public class MainActivity extends Activity {
                 prefs.getInt("vibrationDuration", 45);
 
         if (Build.VERSION.SDK_INT >= 26) {
-            int amplitude = Math.max(1, strength * 255 / 100);
+
+            int amplitude = Math.max(
+                    1, strength * 255 / 100);
 
             vibrator.vibrate(
                     android.os.VibrationEffect.createOneShot(
                             duration, amplitude));
+
         } else {
+
             vibrator.vibrate(duration);
         }
     }
 
     private void requestPermissionAndStart() {
+
         if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(
                         Manifest.permission.POST_NOTIFICATIONS)
@@ -273,6 +335,7 @@ public class MainActivity extends Activity {
                             Manifest.permission.POST_NOTIFICATIONS
                     },
                     100);
+
             return;
         }
 
@@ -281,28 +344,27 @@ public class MainActivity extends Activity {
 
     private void startShakeService() {
 
-        prefs.edit()
-                .putBoolean("serviceEnabled", true)
-                .apply();
-
         Intent intent = new Intent(
                 this, ShakeDetectionService.class);
 
         try {
+
             if (Build.VERSION.SDK_INT >= 26) {
                 startForegroundService(intent);
             } else {
                 startService(intent);
             }
 
+            prefs.edit()
+                    .putBoolean("serviceEnabled", true)
+                    .apply();
+
             showMessage("Shake Volume diaktifkan.");
 
         } catch (Exception e) {
-            prefs.edit()
-                    .putBoolean("serviceEnabled", false)
-                    .apply();
 
             showMessage("Gagal mengaktifkan layanan.");
+
         }
     }
 
@@ -313,7 +375,9 @@ public class MainActivity extends Activity {
             int[] grantResults) {
 
         super.onRequestPermissionsResult(
-                requestCode, permissions, grantResults);
+                requestCode,
+                permissions,
+                grantResults);
 
         if (requestCode == 100 &&
                 grantResults.length > 0 &&
@@ -324,6 +388,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMessage(String message) {
+
         android.widget.Toast.makeText(
                 this,
                 message,
@@ -332,6 +397,7 @@ public class MainActivity extends Activity {
     }
 
     private void addSpace() {
+
         View space = new View(this);
 
         space.setLayoutParams(
@@ -341,4 +407,4 @@ public class MainActivity extends Activity {
 
         root.addView(space);
     }
-    }
+                    }
