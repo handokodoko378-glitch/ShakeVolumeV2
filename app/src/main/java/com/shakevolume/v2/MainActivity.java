@@ -28,6 +28,8 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences(
                 "ShakeVolumeV2", MODE_PRIVATE);
 
+        normalizeVolumeLimits();
+
         ScrollView scroll = new ScrollView(this);
 
         root = new LinearLayout(this);
@@ -50,7 +52,6 @@ public class MainActivity extends Activity {
         root.addView(subtitle);
 
         addSpace();
-
         addHeading("PENGATURAN SENSOR");
 
         addSlider("Sensitivitas Goyangan",
@@ -100,8 +101,7 @@ public class MainActivity extends Activity {
         calibrate.setText("KALIBRASI SENSOR");
 
         calibrate.setOnClickListener(v ->
-                showMessage(
-                        "Kalibrasi sensor belum tersedia."));
+                showMessage("Kalibrasi sensor belum tersedia."));
 
         root.addView(calibrate);
 
@@ -146,6 +146,28 @@ public class MainActivity extends Activity {
         root.addView(info);
 
         setContentView(scroll);
+    }
+
+    private void normalizeVolumeLimits() {
+
+        int minimum = prefs.getInt("minVolume", 20);
+        int maximum = prefs.getInt("maxVolume", 85);
+
+        minimum = Math.max(0, Math.min(90, minimum));
+        maximum = Math.max(10, Math.min(100, maximum));
+
+        if (minimum >= maximum) {
+            if (minimum < 100) {
+                maximum = minimum + 1;
+            } else {
+                minimum = maximum - 1;
+            }
+        }
+
+        prefs.edit()
+                .putInt("minVolume", minimum)
+                .putInt("maxVolume", maximum)
+                .apply();
     }
 
     private void addHeading(String text) {
@@ -207,21 +229,18 @@ public class MainActivity extends Activity {
 
                     actual = Math.min(actual, maximum - 1);
 
-                    if (bar.getProgress() != actual - min) {
-                        bar.setProgress(actual - min);
-                    }
-                }
-
-                if (key.equals("maxVolume")) {
+                } else if (key.equals("maxVolume")) {
 
                     int minimum =
                             prefs.getInt("minVolume", 20);
 
                     actual = Math.max(actual, minimum + 1);
+                }
 
-                    if (bar.getProgress() != actual - min) {
-                        bar.setProgress(actual - min);
-                    }
+                actual = Math.max(min, Math.min(max, actual));
+
+                if (bar.getProgress() != actual - min) {
+                    bar.setProgress(actual - min);
                 }
 
                 value.setText(actual + unit);
@@ -265,20 +284,35 @@ public class MainActivity extends Activity {
                     .apply();
 
             if (key.equals("gameMode")) {
-
-                Intent intent = new Intent(
-                        this,
-                        ShakeDetectionService.class);
-
-                intent.setAction(
-                        ShakeDetectionService.ACTION_GAME_MODE_CHANGED);
-
-                sendBroadcast(intent);
+                handleGameModeChange(checked);
             }
         });
 
         root.addView(toggle);
         addSpace();
+    }
+
+    private void handleGameModeChange(boolean enabled) {
+
+        if (!prefs.getBoolean("serviceEnabled", false)) {
+            return;
+        }
+
+        if (!enabled) {
+
+            // Mode Game dimatikan: pastikan layanan berjalan kembali.
+            startServiceSafely();
+
+        } else {
+
+            // Mode Game diaktifkan: minta layanan menjeda sensor.
+            Intent intent = new Intent(
+                    ShakeDetectionService.ACTION_GAME_MODE_CHANGED);
+
+            intent.setPackage(getPackageName());
+
+            sendBroadcast(intent);
+        }
     }
 
     private void testVibration() {
@@ -311,7 +345,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) {
 
             int amplitude = Math.max(
-                    1, strength * 255 / 100);
+                    1, Math.min(255, strength * 255 / 100));
 
             vibrator.vibrate(
                     android.os.VibrationEffect.createOneShot(
@@ -339,10 +373,10 @@ public class MainActivity extends Activity {
             return;
         }
 
-        startShakeService();
+        startServiceSafely();
     }
 
-    private void startShakeService() {
+    private void startServiceSafely() {
 
         Intent intent = new Intent(
                 this, ShakeDetectionService.class);
@@ -359,12 +393,15 @@ public class MainActivity extends Activity {
                     .putBoolean("serviceEnabled", true)
                     .apply();
 
-            showMessage("Shake Volume diaktifkan.");
+            showMessage("Permintaan aktivasi layanan dikirim.");
 
         } catch (Exception e) {
 
-            showMessage("Gagal mengaktifkan layanan.");
+            prefs.edit()
+                    .putBoolean("serviceEnabled", false)
+                    .apply();
 
+            showMessage("Gagal mengaktifkan layanan.");
         }
     }
 
@@ -375,15 +412,19 @@ public class MainActivity extends Activity {
             int[] grantResults) {
 
         super.onRequestPermissionsResult(
-                requestCode,
-                permissions,
-                grantResults);
+                requestCode, permissions, grantResults);
 
-        if (requestCode == 100 &&
-                grantResults.length > 0 &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+        if (requestCode == 100) {
 
-            startShakeService();
+            if (grantResults.length > 0 &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
+                startServiceSafely();
+
+            } else {
+
+                showMessage("Izin notifikasi belum diberikan.");
+            }
         }
     }
 
@@ -407,4 +448,4 @@ public class MainActivity extends Activity {
 
         root.addView(space);
     }
-                    }
+}
